@@ -23,7 +23,8 @@ Each poll of the forwarding table (FDB) also reads, best effort and without ever
 - the **LLDP neighbors** per port (chassis ID, system name, port ID, port description, bridge
   capability); if a port has several neighbors, the one that is a bridge is preferred,
 - the **link aggregation** (LAG) memberships: `dot3adAggPortAttachedAggID`, and for TP-Link
-  switches without it `tpVlanPortLag` ("LAG1" is matched to the LAG interface whose name ends in 1).
+  switches without it `tpVlanPortLag` ("LAG1" is matched to the LAG interface whose name ends in 1),
+  and for Extreme EXOS `extremePortLoadshare2Table`, where the master port stands for the group.
 
 The map then links switches in this order:
 

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
+
+	"github.com/lan-dot-party/lanleecher/internal/snmp"
 )
 
 func TestChassisString(t *testing.T) {
@@ -39,5 +41,36 @@ func TestNamesAndPreferred(t *testing.T) {
 	}
 	if _, ok := Preferred(nil); ok {
 		t.Error("Preferred(nil) ok")
+	}
+}
+
+func TestPortFinder(t *testing.T) {
+	exos := IfNames{1001: {"1:1", "Model Port 1"}, 1048: {"1:48", "Model Port 48"}, 2048: {"2:48", "Model Port 48"}, 1053: {"Management", ""}}
+	plain := IfNames{8: {"port8", "x"}, 9: {"x", "port8"}, 3: {"x", ""}, 48: {"48", ""}, 60: {"1:48", ""}}
+	for _, c := range []struct {
+		names IfNames
+		port  string
+		want  int // 0 = not found
+	}{
+		{exos, "48", 1048}, // standalone EXOS
+		{exos, " 1:1 ", 1001},
+		{exos, "2:48", 2048},
+		{exos, "management", 1053},
+		{exos, "7", 0},
+		{exos, "", 0},
+		{plain, "48", 48},   // the exact name wins
+		{plain, "Port8", 8}, // ifName before ifDescr
+		{plain, "x", 3},     // then the lowest ifIndex
+	} {
+		if got, ok := portFinder(c.names)(c.port); got != c.want || ok != (c.want != 0) {
+			t.Errorf("%q: got %d %v, want %d", c.port, got, ok, c.want)
+		}
+	}
+}
+
+func TestLoadshareMembers(t *testing.T) {
+	got := loadshareMembers([]snmp.Row{intRow(1, 1047, 1047), intRow(1, 1047, 1048), intRow(2, 1001, 1002), intRow(1, 5)})
+	if len(got) != 1 || got[1048] != 1047 {
+		t.Errorf("got %v", got)
 	}
 }
