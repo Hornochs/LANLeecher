@@ -33,6 +33,9 @@ const (
 	oidAggPortAttachedAggID = "1.2.840.10006.300.43.1.2.1.1.13"
 	// TPLINK-DOT1Q-VLAN-MIB tpVlanPortLag, indexed by port: "LAG1" or "-".
 	oidTPVlanPortLag = "1.3.6.1.4.1.11863.6.14.1.1.1.1.5"
+	// EXTREME-PORT-MIB extremePortLoadshare2Status, indexed by master and
+	// member ifIndex (EXOS has no interface for a load-sharing group).
+	oidExtremeLoadshare = "1.3.6.1.4.1.1916.1.4.3.1.4"
 )
 
 // IfNames maps ifIndex to interface names (ifName, ifDescr, ifAlias) for
@@ -263,8 +266,10 @@ var lagNumber = regexp.MustCompile(`(\d+)\s*$`)
 // (member ifIndex to LAG ifIndex). It reads dot3adAggPortAttachedAggID; if
 // that is empty it tries the TP-Link table tpVlanPortLag, whose values name
 // the LAG ("LAG1"). Such a name is matched to the LAG interface (one of
-// lagIfaces, ifIndex to names) whose name ends in the same number. The map is
-// empty (not nil) when the switch reports no memberships.
+// lagIfaces, ifIndex to names) whose name ends in the same number. Extreme
+// EXOS has neither: extremePortLoadshare2Table binds members to a master port,
+// which then stands for the LAG. The map is empty (not nil) when the switch
+// reports no memberships.
 func LAGMembers(g *gosnmp.GoSNMP, lagIfaces IfNames) (map[int]int, error) {
 	out := map[int]int{}
 	rows, err := snmp.WalkColumn(g, oidAggPortAttachedAggID)
@@ -308,7 +313,26 @@ func LAGMembers(g *gosnmp.GoSNMP, lagIfaces IfNames) (map[int]int, error) {
 			out[r.Index[0]] = agg
 		}
 	}
-	return out, nil
+	if len(out) > 0 {
+		return out, nil
+	}
+	rows, err = snmp.WalkColumn(g, oidExtremeLoadshare)
+	if err != nil {
+		return nil, fmt.Errorf("walk extremePortLoadshare2Status: %w", err)
+	}
+	return loadshareMembers(rows), nil
+}
+
+// loadshareMembers maps the member ports of EXOS load-sharing groups to their
+// master port; the row of the master itself is skipped.
+func loadshareMembers(rows []snmp.Row) map[int]int {
+	out := map[int]int{}
+	for _, r := range rows {
+		if status, _ := snmp.Int(r.PDU); len(r.Index) == 2 && status == 1 && r.Index[0] != r.Index[1] {
+			out[r.Index[1]] = r.Index[0]
+		}
+	}
+	return out
 }
 
 // chassisString formats an LLDP chassis ID. Subtype 4 (macAddress) and six
@@ -365,16 +389,7 @@ func printableID(p gosnmp.SnmpPDU) string {
 // interfaceName or local) or description is matched against interface names;
 // as a last resort the port number is taken as ifIndex.
 func lldpLocalPorts(g *gosnmp.GoSNMP, names IfNames) (map[int]int, error) {
-	byName := map[string]int{}
-	for idx, ns := range names {
-		for _, n := range ns {
-			if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
-				if _, dup := byName[n]; !dup {
-					byName[n] = idx
-				}
-			}
-		}
-	}
+	find := portFinder(names)
 	out := map[int]int{}
 	for _, col := range []string{oidLldpLocPortID, oidLldpLocPortDesc} {
 		rows, err := snmp.WalkColumn(g, col)
@@ -388,7 +403,7 @@ func lldpLocalPorts(g *gosnmp.GoSNMP, names IfNames) (map[int]int, error) {
 			if _, done := out[r.Index[0]]; done {
 				continue
 			}
-			if idx, ok := byName[strings.ToLower(strings.TrimSpace(snmp.String(r.PDU)))]; ok {
+			if idx, ok := find(snmp.String(r.PDU)); ok {
 				out[r.Index[0]] = idx
 			}
 		}
@@ -409,3 +424,40 @@ func lldpLocalPorts(g *gosnmp.GoSNMP, names IfNames) (map[int]int, error) {
 	}
 	return out, nil
 }
+
+// portFinder returns a lookup of interfaces by the port name LLDP uses. Names
+// are compared in their order in IfNames (ifName before ifDescr), then by
+// ifIndex. A standalone EXOS switch calls a port "48" in LLDP but "1:48" in
+// ifName, so a plain number also finds that port of slot 1.
+func portFinder(names IfNames) func(string) (int, bool) {
+	order := make([]int, 0, len(names))
+	depth := 0
+	for idx, ns := range names {
+		order = append(order, idx)
+		depth = max(depth, len(ns))
+	}
+	sort.Ints(order)
+	byName := map[string]int{}
+	for pos := range depth {
+		for _, idx := range order {
+			if pos >= len(names[idx]) {
+				continue
+			}
+			if n := strings.ToLower(strings.TrimSpace(names[idx][pos])); n != "" {
+				if _, dup := byName[n]; !dup {
+					byName[n] = idx
+				}
+			}
+		}
+	}
+	return func(port string) (int, bool) {
+		port = strings.ToLower(strings.TrimSpace(port))
+		idx, ok := byName[port]
+		if !ok && plainNumber.MatchString(port) {
+			idx, ok = byName["1:"+port]
+		}
+		return idx, ok
+	}
+}
+
+var plainNumber = regexp.MustCompile(`^\d+$`)

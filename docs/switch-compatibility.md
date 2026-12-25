@@ -47,6 +47,7 @@ switch list marks the switch with **no MAC table** and the log says so once.
 | TP-Link Omada 8-port 2.5G + 2× 10G SFP+ (8× PoE+) | – | v2c | works | see below |
 | TP-Link JetStream T1500G-8T | – | v2c | works | see below |
 | Grandstream GWN7721 (8× 2.5G + 2× 10G SFP+) | 1.0.7.128 | v2c | partly: port traffic only | no forwarding table, see below |
+| Extreme X440G2-48p-10G4 | EXOS 33.4.1.15 | v2c | works | see below |
 
 **TP-Link Omada / JetStream:**
 
@@ -85,6 +86,17 @@ switch list marks the switch with **no MAC table** and the log says so once.
   uplink); LANLeecher then attributes its traffic to the clients behind it as a port group, like a
   small unmanaged switch at a table. Adding the GWN itself in addition only gives its port-level
   traffic.
+
+**Extreme EXOS / Switch Engine (X440-G2, EXOS 33.4.1.15):**
+
+- `ifIndex` is 1000 × slot + port, `ifName` is `1:48`, also on a standalone switch. LLDP calls the
+  same port `48`; LANLeecher matches both. The management port, VLANs and virtual routers are not
+  counted.
+- The forwarding table is only in BRIDGE-MIB (`dot1dTpFdbTable`), without the VLAN; `auto` finds it.
+- Load-sharing groups (from the MIB, not verified on hardware) have no interface of their own: the
+  master port stands for the group, on the network map too (`extremePortLoadshare2Table`). EXOS also lists MAC
+  addresses only on the master port, so traffic over the other member ports is counted per port but
+  not credited to a client. For groups to other switches set all member ports to **uplink**.
 
 Please report your switch: open an issue with vendor, model, firmware, SNMP version and the output of
 **Test connection** (remove anything private), or a pull request for this table.

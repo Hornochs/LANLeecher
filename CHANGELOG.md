@@ -6,6 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Extreme EXOS** (Switch Engine), tested with an X440-G2: LLDP neighbors are assigned to their
+  port (EXOS calls port `1:48` just `48` in LLDP), and the network map knows load-sharing groups
+  (`extremePortLoadshare2Table`).
+
+### Fixed
+
+- **LLDP:** when two interfaces share a name, the local port is now always chosen the same way
+  (`ifName` before `ifDescr`, then the lowest `ifIndex`).
+
 ## [1.4.1] - 2026-11-18
 
 ### Fixed
